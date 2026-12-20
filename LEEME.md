@@ -2,16 +2,15 @@
 
 Un perfil maestro que lo gestiona todo y un perfil por operario, que solo ve las OR que tiene asignadas. El permiso se comprueba en el servidor, no solo en la pantalla.
 
-## Publicarla en internet (Render)
+## Instalarla en el PC del taller (Windows)
 
-1. Crea una cuenta en github.com y un repositorio **privado**. Pulsa «uploading an existing file» y arrastra el contenido de esta carpeta (incluida la carpeta `public`). `render.yaml` debe quedar en la raíz.
-2. Crea una cuenta en render.com con un método de pago. Pulsa **New > Blueprint** y elige ese repositorio.
-3. Te pedirá `CODIGO_INICIAL`: inventa un código largo y apúntalo. Solo sirve para crear el perfil maestro.
-4. Cuando termine, abre la dirección `https://….onrender.com` y crea el perfil maestro **enseguida**.
-5. En «Operarios», crea uno por persona con su usuario y su contraseña (mínimo 8 caracteres). Crea primero la OR en 4DC. Después, en «Órdenes», créala con ese mismo número, marca las piezas en el dibujo, añade los apartados que necesite y asigna cada uno a un operario.
-6. En cada móvil Android: abre la dirección en Chrome y elige menú > «Añadir a pantalla de inicio».
+1. Haz doble clic en `windows\instalar.bat`. Instala Node.js si falta, deja la app arrancando sola al encender el PC y evita que el PC se suspenda.
+2. Se abre http://localhost:3000: crea el perfil maestro con el código inicial que sale en la ventana.
+3. Para llegar desde los móviles, el túnel de Cloudflare une este PC con el dominio del taller.
+4. En cada móvil Android: abre la dirección en Chrome y elige menú > «Añadir a pantalla de inicio».
 
-No quites el disco `datos` del servicio: ahí están la base de datos y las fotos.
+Los datos y las fotos están en la carpeta `datos`. Cada hora se comprueba la copia de seguridad: una copia de la base de datos por día (se guardan 30) y todas las fotos, en `datos\copias` (o en la carpeta que indique `DIR_COPIAS`).
+Si cambian los archivos de la app, se reinicia sola en unos segundos. El registro de errores está en `datos\registro.txt`.
 
 ## Uso diario
 
@@ -28,7 +27,7 @@ No quites el disco `datos` del servicio: ahí están la base de datos y las foto
 
 ## Si olvidas la contraseña del maestro
 
-En Render, abre «Shell» del servicio y ejecuta: `node server.js --nueva-clave`
+En este PC, abre una ventana de comandos en la carpeta de la app y ejecuta: `node server.js --nueva-clave` (con `set DIR_DATOS=datos` antes).
 
 ## Probarla en un ordenador
 

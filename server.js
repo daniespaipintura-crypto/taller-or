@@ -360,7 +360,8 @@ estaticos.set('/', estaticos.get('/index.html'));
 const servidor = http.createServer(async (req, res) => {
   res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' blob: data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
   res.setHeader('X-Content-Type-Options', 'nosniff'); res.setHeader('Referrer-Policy', 'no-referrer');
-  if (PRODUCCION) res.setHeader('Strict-Transport-Security', 'max-age=31536000');
+  // Solo por el túnel (https): en http://localhost obligaría al navegador a usar https.
+  if (PRODUCCION && req.headers['x-forwarded-proto'] === 'https') res.setHeader('Strict-Transport-Security', 'max-age=31536000');
   try {
     const url = new URL(req.url, 'http://x');
     if (url.pathname === '/salud') { res.end('ok'); return; }
@@ -386,6 +387,21 @@ const servidor = http.createServer(async (req, res) => {
   }
 });
 
+// --- Copias de seguridad automáticas: base de datos cada día (se guardan 30) y fotos nuevas ---
+const COPIAS = path.resolve(process.env.DIR_COPIAS || path.join(DATOS, 'copias'));
+function copia() {
+  try {
+    const dir = path.join(COPIAS, 'fotos'); fs.mkdirSync(dir, { recursive: true });
+    const hoy = new Date().toLocaleDateString('sv-SE'), f = path.join(COPIAS, `taller-${hoy}.db`);
+    if (!fs.existsSync(f)) { db.exec(`VACUUM INTO '${f.replace(/'/g, "''")}'`); console.log(new Date().toISOString(), 'Copia guardada:', f); }
+    fs.readdirSync(COPIAS).filter(n => /^taller-.*\.db$/.test(n)).sort().slice(0, -30).forEach(n => fs.rmSync(path.join(COPIAS, n)));
+    for (const n of fs.readdirSync(FOTOS)) if (!fs.existsSync(path.join(dir, n))) fs.copyFileSync(path.join(FOTOS, n), path.join(dir, n));
+  } catch (e) { console.error(new Date().toISOString(), 'No se ha podido hacer la copia:', e.message); }
+}
+// --- Con RECARGA=1, el servidor se cierra al cambiar su código; el script que lo arranca lo vuelve a abrir ---
+if (process.env.RECARGA === '1') { let t; const sal = () => { clearTimeout(t); t = setTimeout(() => process.kill(process.pid, 'SIGTERM'), 2000); };
+  for (const p of [__filename, PUBLICO]) fs.watch(p, sal); }
+
 if (process.argv.includes('--nueva-clave')) (async () => {
   const clave = crypto.randomBytes(9).toString('base64url'), k = await nuevaClave(clave), m = uno("SELECT * FROM usuarios WHERE rol='maestro'");
   if (!m) return console.log('Todavía no hay perfil maestro.');
@@ -393,7 +409,9 @@ if (process.argv.includes('--nueva-clave')) (async () => {
   console.log(`Usuario: ${m.usuario}\nContraseña nueva: ${clave}\nCámbiala al entrar.`);
 })();
 else servidor.listen(PUERTO, () => {
+  copia(); setInterval(copia, 3600000).unref();
   console.log(`App del taller en el puerto ${PUERTO}`);
   if (!hayMaestro()) console.log(process.env.CODIGO_INICIAL ? 'Crea el perfil maestro con tu CODIGO_INICIAL.' : `Código inicial para crear el perfil maestro: ${codigoInicial}`);
 });
 for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => { servidor.close(() => { db.close(); process.exit(0); }); servidor.closeIdleConnections(); setTimeout(() => process.exit(0), 5000).unref(); });
+// x
