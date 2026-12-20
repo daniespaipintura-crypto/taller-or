@@ -19,10 +19,12 @@ if not defined CF (
 )
 echo  [1/2] El programa de Cloudflare está instalado.
 echo.
-echo  [2/2] Pega aquí el token del túnel (el texto largo que empieza por "ey") y pulsa Intro.
+echo  [2/2] Pega aquí el token del túnel (o el comando entero que copia Cloudflare) y pulsa Intro.
 echo        Para pegar, haz clic derecho dentro de esta ventana.
 set /p TOKEN=  Token: 
 "%CF%" service uninstall >nul 2>&1
+rem Si se pega el comando entero de Cloudflare, nos quedamos con la última palabra: el token.
+for %%T in (%TOKEN%) do set "TOKEN=%%T"
 "%CF%" service install %TOKEN%
 if errorlevel 1 (
   echo.
