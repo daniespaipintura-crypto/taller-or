@@ -33,7 +33,7 @@ CREATE INDEX IF NOT EXISTS op_orden ON operaciones(orden_id); CREATE INDEX IF NO
 CREATE TABLE IF NOT EXISTS fichajes(id INTEGER PRIMARY KEY, orden_id INTEGER NOT NULL REFERENCES ordenes(id) ON DELETE CASCADE, operacion_id INTEGER REFERENCES operaciones(id), usuario_id INTEGER NOT NULL REFERENCES usuarios(id), inicio INTEGER NOT NULL, fin INTEGER);
 CREATE UNIQUE INDEX IF NOT EXISTS un_fichaje_abierto ON fichajes(usuario_id) WHERE fin IS NULL;
 CREATE TABLE IF NOT EXISTS notas(id INTEGER PRIMARY KEY, orden_id INTEGER NOT NULL REFERENCES ordenes(id) ON DELETE CASCADE, usuario_id INTEGER NOT NULL REFERENCES usuarios(id), texto TEXT NOT NULL, creado INTEGER NOT NULL);
-CREATE TABLE IF NOT EXISTS fotos(id INTEGER PRIMARY KEY, orden_id INTEGER NOT NULL REFERENCES ordenes(id) ON DELETE CASCADE, operacion_id INTEGER REFERENCES operaciones(id), usuario_id INTEGER NOT NULL REFERENCES usuarios(id), archivo TEXT NOT NULL, creado INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS fotos(id INTEGER PRIMARY KEY, orden_id INTEGER NOT NULL REFERENCES ordenes(id) ON DELETE CASCADE, operacion_id INTEGER REFERENCES operaciones(id), valoracion INTEGER NOT NULL DEFAULT 0, usuario_id INTEGER NOT NULL REFERENCES usuarios(id), archivo TEXT NOT NULL, creado INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS materiales(id INTEGER PRIMARY KEY, orden_id INTEGER NOT NULL REFERENCES ordenes(id) ON DELETE CASCADE, usuario_id INTEGER NOT NULL REFERENCES usuarios(id), referencia TEXT NOT NULL DEFAULT '', descripcion TEXT NOT NULL, cantidad REAL NOT NULL, creado INTEGER NOT NULL);
 `);
 
@@ -54,6 +54,7 @@ const haz = (s, ...a) => q(s).run(...a);
 const tx = f => { db.exec('BEGIN IMMEDIATE'); try { const r = f(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; } };
 
 // Bases de versiones anteriores: la descripción única pasa a ser un apartado «Trabajo» por operario asignado.
+if (!db.prepare('PRAGMA table_info(fotos)').all().some(c => c.name === 'valoracion')) db.exec('ALTER TABLE fotos ADD COLUMN valoracion INTEGER NOT NULL DEFAULT 0');
 for (const t of ['fichajes', 'fotos']) if (!db.prepare(`PRAGMA table_info(${t})`).all().some(c => c.name === 'operacion_id')) db.exec(`ALTER TABLE ${t} ADD COLUMN operacion_id INTEGER REFERENCES operaciones(id)`);
 if (db.prepare('PRAGMA table_info(ordenes)').all().some(c => c.name === 'trabajo')) tx(() => {
   for (const o of db.prepare('SELECT * FROM ordenes').all()) {
@@ -151,7 +152,7 @@ function recalcula(id) {
 function vista(yo, o, detalle) {
   const m = yo.rol === 'maestro', ahora = Date.now(), r = { ...o, piezas: JSON.parse(o.piezas), ahora };
   const fs = todos('SELECT f.*,u.nombre autor FROM fichajes f JOIN usuarios u ON u.id=f.usuario_id WHERE f.orden_id=? ORDER BY f.inicio DESC', o.id), suma = l => l.reduce((t, f) => t + (f.fin ?? ahora) - f.inicio, 0);
-  const fotos = todos('SELECT t.id,t.operacion_id,t.usuario_id,u.nombre autor,t.creado FROM fotos t JOIN usuarios u ON u.id=t.usuario_id WHERE t.orden_id=? ORDER BY t.id DESC', o.id);
+  const fotos = todos('SELECT t.id,t.operacion_id,t.valoracion,t.usuario_id,u.nombre autor,t.creado FROM fotos t JOIN usuarios u ON u.id=t.usuario_id WHERE t.orden_id=? ORDER BY t.id DESC', o.id);
   r.operaciones = todos('SELECT p.*,u.nombre operario,v.nombre validador FROM operaciones p LEFT JOIN usuarios u ON u.id=p.usuario_id LEFT JOIN usuarios v ON v.id=p.validada_por WHERE p.orden_id=? ORDER BY p.posicion,p.id', o.id).map(p => {
     const suyos = fs.filter(f => f.operacion_id === p.id), abierto = suyos.some(f => !f.fin), mia = p.usuario_id === yo.id;
     const x = { id: p.id, proceso: p.proceso, usuario_id: p.usuario_id, operario: p.operario, mia, estado: p.validada_en ? 'terminada' : resume(0, 0, abierto, suyos.length), trabajando: abierto };
@@ -164,7 +165,7 @@ function vista(yo, o, detalle) {
   r.tiempo = suma(mios); r.abiertos = mios.filter(f => !f.fin).length;
   if (detalle) {
     const con = (t, cols) => todos(`SELECT t.id,t.usuario_id,u.nombre autor,${cols} FROM ${t} t JOIN usuarios u ON u.id=t.usuario_id WHERE t.orden_id=? ORDER BY t.id DESC`, o.id);
-    r.notas = con('notas', 't.texto,t.creado'); r.fotos = fotos.filter(f => !f.operacion_id);
+    r.notas = con('notas', 't.texto,t.creado'); r.fotos = fotos.filter(f => !f.operacion_id && !f.valoracion); r.valoracion = fotos.filter(f => f.valoracion);
     r.materiales = con('materiales', 't.referencia,t.descripcion,t.cantidad,t.creado');
     const nom = new Map(r.operaciones.map(p => [p.id, p.proceso]));
     r.fichajes = mios.map(f => ({ id: f.id, autor: f.autor, proceso: nom.get(f.operacion_id), inicio: f.inicio, fin: f.fin }));
@@ -297,12 +298,14 @@ async function guardaFoto(req, yo, permiso) {
   permiso();
   const b = await leeCuerpo(req, 8e6);
   if (b.length < 100 || b[0] !== 0xff || b[1] !== 0xd8 || b[2] !== 0xff) falla(400, 'La foto no es válida.');
-  const [orden, apartado] = permiso(); // puede haber cambiado mientras se subía
+  const [orden, apartado, valoracion = 0] = permiso(); // puede haber cambiado mientras se subía
   const archivo = crypto.randomUUID() + '.jpg';
   fs.writeFileSync(path.join(FOTOS, archivo), b);
-  haz('INSERT INTO fotos(orden_id,operacion_id,usuario_id,archivo,creado) VALUES(?,?,?,?,?)', orden, apartado, yo.id, archivo, Date.now()); return {};
+  haz('INSERT INTO fotos(orden_id,operacion_id,valoracion,usuario_id,archivo,creado) VALUES(?,?,?,?,?,?)', orden, apartado, valoracion, yo.id, archivo, Date.now()); return {};
 }
 ruta('POST', '/ordenes/:id/fotos', 'sesion', ({ req, yo, id }) => guardaFoto(req, yo, () => [ordenPara(yo, id).id, null]));
+/** Fotos de la valoración: solo las añade el maestro; los operarios de la OR las ven. */
+ruta('POST', '/ordenes/:id/valoracion', 'maestro', ({ req, yo, id }) => guardaFoto(req, yo, () => [ordenPara(yo, id).id, null, 1]));
 ruta('POST', '/apartados/:id/fotos', 'sesion', ({ req, yo, id }) => guardaFoto(req, yo, () => { const p = apartadoPara(yo, id); yaValidado(p); return [p.orden_id, id]; }));
 /** Las fotos de un apartado solo las ve quien lo tiene asignado y el maestro. */
 function fotoPara(yo, f) {

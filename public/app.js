@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = '21-12-2026 e';
+const VERSION = '21-12-2026 f';
 const EST = { pendiente: 'Pendiente', en_curso: 'En curso', parada: 'Parada', terminada: 'Terminada', entregada: 'Entregada' };
 const ESTOP = { pendiente: 'Pendiente', en_curso: 'En curso', parada: 'Parado', terminada: 'Validado' };
 const $ = s => document.querySelector(s);
@@ -144,31 +144,33 @@ function listaMaestro(l) {
       h('button', { onclick: () => { filtro.entregadas = !filtro.entregadas; carga(true); } }, filtro.entregadas ? 'Ver abiertas' : 'Ver entregadas')), zona];
 }
 /** Botón que abre la cámara o la galería y sube las fotos a la dirección indicada. */
-/** Pantalla de cámara propia de la app: muestra la cámara trasera en directo y no permite elegir de la galería. */
+/** Pantalla de cámara propia de la app: muestra la cámara trasera en directo y no permite elegir de la galería.
+ *  Se pueden hacer varias fotos seguidas; al terminar se recarga la OR. */
 async function camara(r, alSubir) {
   let st;
   try { st = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1440 } } }); }
   catch (e) { return aviso(e.name === 'NotAllowedError' ? 'La app no tiene permiso para usar la cámara. Toca el candado junto a la dirección (o Ajustes del móvil > Apps > Chrome > Permisos) y permite la cámara.' : 'No se ha podido abrir la cámara.'); }
   const v = h('video', { autoplay: true, playsinline: true, muted: true }), foto = h('img', { alt: 'Foto hecha', hidden: true }), err = h('p.error', { role: 'alert' });
   v.srcObject = st; let blob = null;
-  const cerrar = () => { st.getTracks().forEach(x => x.stop()); if (foto.src) URL.revokeObjectURL(foto.src); d.close(); };
+  let subidas = 0; const salir = h('button', { type: 'button', onclick: () => cerrar() }, 'Cancelar');
+  const cerrar = () => { st.getTracks().forEach(x => x.stop()); if (foto.src) URL.revokeObjectURL(foto.src); d.close(); if (subidas) alSubir(); };
   const disparo = h('button.disparo', { type: 'button', 'aria-label': 'Hacer foto', onclick: () => {
     if (!v.videoWidth) return; const k = Math.min(1, 1600 / Math.max(v.videoWidth, v.videoHeight)), c = h('canvas', { width: Math.round(v.videoWidth * k), height: Math.round(v.videoHeight * k) });
     c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
     c.toBlob(b => { if (!b) return; blob = b; foto.src = URL.createObjectURL(b); foto.hidden = false; v.hidden = true; modo(true); }, 'image/jpeg', .85); } });
   const repetir = h('button', { type: 'button', onclick: () => { URL.revokeObjectURL(foto.src); foto.hidden = true; v.hidden = false; blob = null; modo(false); } }, 'Repetir');
   const usar = h('button.pri', { type: 'button', onclick: async () => { usar.disabled = true; usar.textContent = 'Subiendo…'; err.textContent = '';
-    try { await api('POST', r, blob); cerrar(); aviso('Foto añadida'); alSubir(); } catch (x) { err.textContent = x.message; usar.disabled = false; usar.textContent = 'Usar foto'; } } }, 'Usar foto');
+    try { await api('POST', r, blob); subidas++; aviso(subidas > 1 ? `${subidas} fotos añadidas` : 'Foto añadida'); salir.textContent = 'Terminar'; repetir.click(); } catch (x) { err.textContent = x.message; } usar.disabled = false; usar.textContent = 'Usar foto'; } }, 'Usar foto');
   const hueco = h('span.hueco'), modo = hecha => { disparo.hidden = hueco.hidden = hecha; repetir.hidden = usar.hidden = !hecha; };
   const d = h('dialog.camara', { 'aria-label': 'Cámara' }, h('div.visor', null, v, foto), err,
-    h('div.mandos', null, h('button', { type: 'button', onclick: cerrar }, 'Cancelar'), disparo, hueco, repetir, usar));
+    h('div.mandos', null, salir, disparo, hueco, repetir, usar));
   d.addEventListener('cancel', e => { e.preventDefault(); cerrar(); }); d.addEventListener('close', () => d.remove());
   modo(false); document.body.append(d); d.showModal();
 }
 
 /** Con «camara», abre la cámara de la app; si el navegador no la permite, la del móvil, y solo acepta fotos recién hechas. */
-function botonFoto(r, t, conCamara) {
-  const b = h('button', { type: 'button', onclick: () => conCamara && navigator.mediaDevices?.getUserMedia ? camara(r, () => carga(true)) : i.click() }, t), i = h('input', { type: 'file', accept: 'image/*', multiple: !conCamara, capture: conCamara && 'environment', hidden: true, onchange: async () => {
+function botonFoto(r, t, conCamara, alPulsar) {
+  const b = h('button', { type: 'button', onclick: () => alPulsar ? alPulsar() : conCamara && navigator.mediaDevices?.getUserMedia ? camara(r, () => carga(true)) : i.click() }, t), i = h('input', { type: 'file', accept: 'image/*', multiple: !conCamara, capture: conCamara && 'environment', hidden: true, onchange: async () => {
     const fs = [...i.files]; let mal = 0, msg = ''; if (!fs.length) return;
     if (conCamara && fs.some(f => Date.now() - f.lastModified > 10 * 60000)) { i.value = ''; return aviso('Haz la foto con la cámara en este momento; no se pueden subir fotos de la galería.'); } b.disabled = true; b.textContent = 'Subiendo…';
     for (const f of fs) try { await api('POST', r, await reduce(f)); } catch (x) { mal++; msg = x.message; }
@@ -177,6 +179,15 @@ function botonFoto(r, t, conCamara) {
 }
 const galeria = (l, puede) => h('div.fotos', null, l.map(f => h('button', { 'aria-label': `Foto de ${f.autor}, ${cuando(f.creado)}`, onclick: () => { const d = dialogo(`${f.autor}, ${cuando(f.creado)}`, [h('img', { src: '/api/fotos/' + f.id, alt: 'Foto de la OR' }),
   puede(f) && h('button.mal', { type: 'button', onclick: () => { d.close(); confirma('Borrar foto', 'No se puede deshacer.', 'Borrar', () => api('DELETE', '/fotos/' + f.id)); } }, 'Borrar foto')]); } }, h('img', { src: '/api/fotos/' + f.id, alt: '', loading: 'lazy' }))));
+/** Botón del maestro: elegir entre hacer las fotos con la cámara o subirlas de la galería. */
+function fotosValoracion(o) {
+  const r = `/ordenes/${o.id}/valoracion`, [entrada, boton] = botonFoto(r, 'Añadir fotos', false, () => {
+    const d = dialogo('Fotos de la valoración', [h('p', null, '¿Cómo quieres añadirlas?'), h('div.dos', null,
+      h('button.pri', { type: 'button', onclick: () => { d.close(); navigator.mediaDevices?.getUserMedia ? camara(r, () => carga(true)) : aviso('Este navegador no permite usar la cámara desde la app.'); } }, 'Cámara'),
+      h('button', { type: 'button', onclick: () => { d.close(); entrada.click(); } }, 'Galería'))]);
+  });
+  return [entrada, boton];
+}
 const FALTA = 'Haz al menos una foto del trabajo para poder validar.';
 const manda = (r, ok) => e => hace(e.target, () => api('POST', r), ok);
 const valida = (o, p) => () => confirma(`Validar ${p.proceso}, OR ${o.numero}`, (p.tiempo || p.trabajando ? 'Das por hecho este apartado y se para su tiempo.' : 'Este apartado no tiene ningún tiempo registrado. ¿Lo das por hecho igualmente?') + (yo.rol === 'maestro' ? '' : ' Después solo el maestro puede reabrirlo.'), 'Validar', async () => { await api('POST', `/apartados/${p.id}/validar`); aviso(p.proceso + ' validado'); });
@@ -211,8 +222,9 @@ function detalle(o, m) {
     plano(o.piezas, 'grande'),
     h('div.cab', null, h('div', null, h('h3', null, 'Reparar y pintar'), h('p.obra', null, nombres(o.piezas) || 'Sin piezas marcadas')), h('div', null, h('h3', null, m ? 'Avance' : 'Tus apartados'), avance(o, m)),
       h('dl.datos', null, dato('Entrega', o.entrega && dia(o.entrega)), dato(m ? 'Tiempo total' : 'Tu tiempo', cuenta(o.tiempo, o.abiertos, hms))), acciones && h('div.fila', null, acciones))),
+  (m || o.valoracion.length > 0) && sec('Fotos de la valoración', m && fotosValoracion(o), o.valoracion.length ? galeria(o.valoracion, () => m && o.estado !== 'entregada') : h('p.sua', null, 'Añade las fotos de los daños: desde la galería si ya las tienes, o con la cámara si tienes el vehículo delante.')),
   sec('Apartados', null, h('div.ops', null, o.operaciones.map(apartado))), h('div.det', null, h('div', null,
-    sec('Otras fotos', botonFoto(`/ordenes/${o.id}/fotos`, 'Añadir foto'), o.fotos.length ? galeria(o.fotos, mio) : h('p.sua', null, 'Aquí van las fotos generales del vehículo, por ejemplo al llegar.'))),
+    sec('Otras fotos', botonFoto(`/ordenes/${o.id}/fotos`, 'Añadir foto', true), o.fotos.length ? galeria(o.fotos, mio) : h('p.sua', null, 'Aquí van las fotos generales del vehículo, por ejemplo al llegar.'))),
   h('div', null,
     sec('Piezas y materiales', h('button', { onclick: () => dialogo('Añadir material', [campo('Descripción', { name: 'descripcion', required: true, maxlength: 200 }), h('div.dos', null, campo('Cantidad', { name: 'cantidad', required: true, inputmode: 'decimal', value: '1' }), campo('Referencia (opcional)', { name: 'referencia', maxlength: 60 }))], 'Añadir', f => api('POST', `/ordenes/${o.id}/materiales`, Object.fromEntries(new FormData(f)))) }, 'Añadir'),
       lista(o.materiales, x => h('li', null, h('div', null, h('b', null, x.cantidad.toLocaleString('es-ES') + ' × '), x.descripcion, h('br'), h('small', null, [x.referencia && 'Ref. ' + x.referencia, x.autor].filter(Boolean).join(' · '))), quita('materiales', x, 'material')), 'Nada apuntado.')),
@@ -246,9 +258,10 @@ async function editaOrden(o) {
     campo('Marca y modelo', { name: 'vehiculo', maxlength: 80, value: v.vehiculo || '' }), h('div.dos', null, campo('Color', { name: 'color', maxlength: 60, value: v.color || '' }), campo('Código de color', { name: 'codigo_color', maxlength: 30, value: v.codigo_color || '' })), campo('Bastidor (opcional)', { name: 'bastidor', maxlength: 30, value: v.bastidor || '' }),
     h('fieldset', null, h('legend', null, 'Piezas a reparar y pintar'), plano([...piezas], 'marcar', (id, a) => { piezas[a ? 'add' : 'delete'](id); di(); }), elegidas),
     h('div.sec', null, h('h3', null, 'Apartados'), filas, h('small', null, (o ? 'Toca un botón para añadir otro apartado.' : 'Los que dejes sin detalle y sin operario no se añaden a la OR. Toca un botón para repetir un apartado con otro operario.') + ' No escribas datos del propietario.'), nuevos),
+    !o && h('small', null, 'Al crear la OR se abrirá para que añadas las fotos de la valoración.'),
     h('div.dos', null, campo('Entrega prevista', { name: 'entrega', type: 'date', value: v.entrega || '' }), h('label.chk', null, h('input', { type: 'checkbox', name: 'urgente', checked: !!v.urgente }), 'Urgente'))],
   o ? 'Guardar cambios' : 'Crear OR', async f => { const d = new FormData(f), c = { ...Object.fromEntries(d), urgente: d.has('urgente'), piezas: [...piezas], operaciones: [...filas.children].map(f => ({ id: f._p.id, proceso: f._p.proceso, detalle: f.querySelector('textarea').value, usuario_id: Number(f.querySelector('select').value) || null })).filter(p => o || p.detalle.trim() || p.usuario_id) };
-    if (!c.operaciones.length) throw Error('Rellena al menos un apartado: escribe el detalle o elige un operario.'); await (o ? api('PUT', '/ordenes/' + o.id, c) : api('POST', '/ordenes', c)); aviso(o ? 'Cambios guardados' : 'OR creada'); });
+    if (!c.operaciones.length) throw Error('Rellena al menos un apartado: escribe el detalle o elige un operario.'); await (o ? api('PUT', '/ordenes/' + o.id, c) : api('POST', '/ordenes', c).then(x => { location.hash = '#or-' + x.id; })); aviso(o ? 'Cambios guardados' : 'OR creada'); });
 }
 
 // --- Operarios ---

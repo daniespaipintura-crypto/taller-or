@@ -45,6 +45,13 @@ test('apartados: tiempo, validación y control', async () => {
   const f = (await est(o1)).fichajes[0], t = Date.now(); a.equal((await M('PUT', `/fichajes/${f.id}`, { inicio: t - 3600000, fin: t })).c, 200); a.equal((await est(o1)).operaciones[0].tiempo, 3600000); a.equal((await M('PUT', `/fichajes/${f.id}`, { inicio: t, fin: t - 1 })).c, 400);
   a.equal((await M('POST', `/ordenes/${o3}/entregar`)).c, 200); a.equal((await J('GET', `/ordenes/${o3}`)).c, 404); a.equal((await va(M, A3, 'reabrir')).c, 409); await M('POST', `/ordenes/${o3}/reabrir`); a.equal((await est(o3)).estado, 'terminada');
 });
+test('fotos de la valoración: solo el maestro las añade, los operarios de la OR las ven', async () => {
+  const o = (await M('GET', '/ordenes')).d[0].id, as = (await M('GET', `/ordenes/${o}`)).d.operaciones.map(p => p.usuario_id);
+  a.equal((await J('POST', `/ordenes/${o}/valoracion`, jpg)).c, 403); a.equal((await X('POST', `/ordenes/${o}/valoracion`, jpg)).c, 401);
+  a.equal((await M('POST', `/ordenes/${o}/valoracion`, jpg)).c, 200);
+  const d = (await M('GET', `/ordenes/${o}`)).d; a.equal(d.valoracion.length, 1); a.ok(!d.fotos.some(f => f.id === d.valoracion[0].id));
+  const c = as.includes(ana) ? J : L; a.equal((await c('GET', `/fotos/${d.valoracion[0].id}`)).c, 200); a.equal((await c('DELETE', `/fotos/${d.valoracion[0].id}`)).c, 403); a.equal((await M('DELETE', `/fotos/${d.valoracion[0].id}`)).c, 200);
+});
 test('quitar una OR, desactivar y bloquear', async () => {
   const o = (await M('GET', `/ordenes/${o1}`)).d; await J('POST', `/apartados/${o.operaciones[0].id}/empezar`, {});
   await M('PUT', `/ordenes/${o1}`, { ...o, operaciones: [{ ...o.operaciones[0], usuario_id: luis }] }); a.equal((await J('GET', `/ordenes/${o1}`)).c, 404); a.equal((await M('GET', `/ordenes/${o1}`)).d.estado, 'parada');
