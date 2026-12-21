@@ -35,3 +35,8 @@ dialog{border:0;border-radius:18px;padding:22px;width:min(560px,calc(100vw - 24p
 .op .fotos{grid-template-columns:repeat(auto-fill,84px)}.ahora button:disabled{opacity:.6}
 .ahora .fila button:not(.txt){padding-inline:8px;white-space:nowrap}
 .tiempo{display:flex;justify-content:space-between;align-items:baseline;gap:10px;border-radius:10px;padding:8px 12px;background:light-dark(#fff8,#0003)}.tiempo b{font-size:22px;font-variant-numeric:tabular-nums}main{position:relative}.version{position:absolute;right:16px;bottom:8px;font-size:12px;color:var(--sua)}
+dialog.camara{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;margin:0;padding:0;border-radius:0;background:#000;color:#fff;display:grid;grid-template-rows:1fr auto auto}dialog.camara:not([open]){display:none}
+.visor{min-height:0;display:grid;place-items:center;overflow:hidden}.visor video,.visor img{width:100%;height:100%;object-fit:contain;max-height:none}
+.camara .mandos{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 20px calc(20px + env(safe-area-inset-bottom))}.camara .mandos button{min-width:96px}.camara .mandos button[hidden]{display:none}
+.disparo{width:76px;height:76px;min-width:76px!important;border-radius:50%;background:#fff;border:6px solid #888;padding:0}.camara .error{color:#ffb0a8;padding:0 20px}
+.camara .mandos button:not(.pri):not(.disparo){background:#2b2d33;color:#fff}.hueco{min-width:96px}.hueco[hidden]{display:none}

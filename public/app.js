@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = '21-12-2026 d';
+const VERSION = '21-12-2026 e';
 const EST = { pendiente: 'Pendiente', en_curso: 'En curso', parada: 'Parada', terminada: 'Terminada', entregada: 'Entregada' };
 const ESTOP = { pendiente: 'Pendiente', en_curso: 'En curso', parada: 'Parado', terminada: 'Validado' };
 const $ = s => document.querySelector(s);
@@ -144,11 +144,33 @@ function listaMaestro(l) {
       h('button', { onclick: () => { filtro.entregadas = !filtro.entregadas; carga(true); } }, filtro.entregadas ? 'Ver abiertas' : 'Ver entregadas')), zona];
 }
 /** Botón que abre la cámara o la galería y sube las fotos a la dirección indicada. */
-/** Con «camara», el móvil abre directamente la cámara trasera y solo se aceptan fotos recién hechas. */
-function botonFoto(r, t, camara) {
-  const b = h('button', { type: 'button', onclick: () => i.click() }, t), i = h('input', { type: 'file', accept: 'image/*', multiple: !camara, capture: camara && 'environment', hidden: true, onchange: async () => {
+/** Pantalla de cámara propia de la app: muestra la cámara trasera en directo y no permite elegir de la galería. */
+async function camara(r, alSubir) {
+  let st;
+  try { st = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1440 } } }); }
+  catch (e) { return aviso(e.name === 'NotAllowedError' ? 'La app no tiene permiso para usar la cámara. Toca el candado junto a la dirección (o Ajustes del móvil > Apps > Chrome > Permisos) y permite la cámara.' : 'No se ha podido abrir la cámara.'); }
+  const v = h('video', { autoplay: true, playsinline: true, muted: true }), foto = h('img', { alt: 'Foto hecha', hidden: true }), err = h('p.error', { role: 'alert' });
+  v.srcObject = st; let blob = null;
+  const cerrar = () => { st.getTracks().forEach(x => x.stop()); if (foto.src) URL.revokeObjectURL(foto.src); d.close(); };
+  const disparo = h('button.disparo', { type: 'button', 'aria-label': 'Hacer foto', onclick: () => {
+    if (!v.videoWidth) return; const k = Math.min(1, 1600 / Math.max(v.videoWidth, v.videoHeight)), c = h('canvas', { width: Math.round(v.videoWidth * k), height: Math.round(v.videoHeight * k) });
+    c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+    c.toBlob(b => { if (!b) return; blob = b; foto.src = URL.createObjectURL(b); foto.hidden = false; v.hidden = true; modo(true); }, 'image/jpeg', .85); } });
+  const repetir = h('button', { type: 'button', onclick: () => { URL.revokeObjectURL(foto.src); foto.hidden = true; v.hidden = false; blob = null; modo(false); } }, 'Repetir');
+  const usar = h('button.pri', { type: 'button', onclick: async () => { usar.disabled = true; usar.textContent = 'Subiendo…'; err.textContent = '';
+    try { await api('POST', r, blob); cerrar(); aviso('Foto añadida'); alSubir(); } catch (x) { err.textContent = x.message; usar.disabled = false; usar.textContent = 'Usar foto'; } } }, 'Usar foto');
+  const hueco = h('span.hueco'), modo = hecha => { disparo.hidden = hueco.hidden = hecha; repetir.hidden = usar.hidden = !hecha; };
+  const d = h('dialog.camara', { 'aria-label': 'Cámara' }, h('div.visor', null, v, foto), err,
+    h('div.mandos', null, h('button', { type: 'button', onclick: cerrar }, 'Cancelar'), disparo, hueco, repetir, usar));
+  d.addEventListener('cancel', e => { e.preventDefault(); cerrar(); }); d.addEventListener('close', () => d.remove());
+  modo(false); document.body.append(d); d.showModal();
+}
+
+/** Con «camara», abre la cámara de la app; si el navegador no la permite, la del móvil, y solo acepta fotos recién hechas. */
+function botonFoto(r, t, conCamara) {
+  const b = h('button', { type: 'button', onclick: () => conCamara && navigator.mediaDevices?.getUserMedia ? camara(r, () => carga(true)) : i.click() }, t), i = h('input', { type: 'file', accept: 'image/*', multiple: !conCamara, capture: conCamara && 'environment', hidden: true, onchange: async () => {
     const fs = [...i.files]; let mal = 0, msg = ''; if (!fs.length) return;
-    if (camara && fs.some(f => Date.now() - f.lastModified > 10 * 60000)) { i.value = ''; return aviso('Haz la foto con la cámara en este momento; no se pueden subir fotos de la galería.'); } b.disabled = true; b.textContent = 'Subiendo…';
+    if (conCamara && fs.some(f => Date.now() - f.lastModified > 10 * 60000)) { i.value = ''; return aviso('Haz la foto con la cámara en este momento; no se pueden subir fotos de la galería.'); } b.disabled = true; b.textContent = 'Subiendo…';
     for (const f of fs) try { await api('POST', r, await reduce(f)); } catch (x) { mal++; msg = x.message; }
     if (!yo) return; aviso(mal ? `No se han subido ${mal} de ${fs.length}. ${msg}` : fs.length > 1 ? 'Fotos añadidas' : 'Foto añadida'); b.disabled = false; b.textContent = t; i.value = ''; carga(true); } });
   return [i, b];
