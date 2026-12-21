@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = '21-12-2026 f';
+const VERSION = '21-12-2026 g';
 const EST = { pendiente: 'Pendiente', en_curso: 'En curso', parada: 'Parada', terminada: 'Terminada', entregada: 'Entregada' };
 const ESTOP = { pendiente: 'Pendiente', en_curso: 'En curso', parada: 'Parado', terminada: 'Validado' };
 const $ = s => document.querySelector(s);
