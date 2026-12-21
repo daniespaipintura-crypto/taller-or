@@ -398,6 +398,39 @@ function copia() {
     for (const n of fs.readdirSync(FOTOS)) if (!fs.existsSync(path.join(dir, n))) fs.copyFileSync(path.join(FOTOS, n), path.join(dir, n));
   } catch (e) { console.error(new Date().toISOString(), 'No se ha podido hacer la copia:', e.message); }
 }
+// --- Actualización automática desde GitHub (activa con RECARGA=1, es decir, en el PC del taller) ---
+// Cada 10 minutos mira si hay una versión nueva del repositorio público. Si la hay, guarda una copia de los
+// archivos actuales en datos/anterior, escribe los nuevos y el servidor se reinicia solo (ver RECARGA).
+const REPO = process.env.REPO || 'daniespaipintura-crypto/taller-or';
+const ACTUALIZABLES = p => p === 'server.js' || p === 'package.json' || p === 'LEEME.md' || /^public\/[\w.-]+$/.test(p) || /^windows\/[\w.-]+\.bat$/.test(p);
+async function actualiza() {
+  const marca = path.join(DATOS, 'version.txt');
+  try {
+    const pide = async (u, tipo) => { const r = await fetch(u, { headers: { 'User-Agent': 'taller-or' }, signal: AbortSignal.timeout(30000) }); if (!r.ok) throw new Error(`${r.status} ${u}`); return tipo === 'json' ? r.json() : Buffer.from(await r.arrayBuffer()); };
+    const { sha } = await pide(`https://api.github.com/repos/${REPO}/commits/main`, 'json');
+    const actual = fs.existsSync(marca) ? fs.readFileSync(marca, 'utf8').trim() : '';
+    if (!sha || sha === actual) return;
+    const { tree } = await pide(`https://api.github.com/repos/${REPO}/git/trees/${sha}?recursive=1`, 'json');
+    const nuevos = [];
+    for (const f of tree.filter(x => x.type === 'blob' && ACTUALIZABLES(x.path))) {
+      const contenido = await pide(`https://raw.githubusercontent.com/${REPO}/${sha}/${f.path}`);
+      const destino = path.join(__dirname, f.path);
+      if (fs.existsSync(destino) && fs.readFileSync(destino).equals(contenido)) continue;
+      nuevos.push([f.path, destino, contenido]);
+    }
+    const sv = nuevos.find(n => n[0] === 'server.js');
+    if (sv) new (require('node:vm').Script)(sv[2].toString(), { filename: 'server.js' }); // si no compila, no se instala nada
+    const copia = path.join(DATOS, 'anterior');
+    nuevos.sort((a, b) => (a[0] === 'server.js') - (b[0] === 'server.js')); // server.js el último: provoca el reinicio
+    for (const [p, destino, contenido] of nuevos) {
+      if (fs.existsSync(destino)) { fs.mkdirSync(path.dirname(path.join(copia, p)), { recursive: true }); fs.copyFileSync(destino, path.join(copia, p)); }
+      fs.mkdirSync(path.dirname(destino), { recursive: true }); fs.writeFileSync(destino + '.nuevo', contenido); fs.renameSync(destino + '.nuevo', destino);
+    }
+    fs.writeFileSync(marca, sha);
+    console.log(new Date().toISOString(), `Actualizado a ${sha.slice(0, 7)}: ${nuevos.map(n => n[0]).join(', ') || 'sin cambios en archivos'}`);
+  } catch (e) { console.error(new Date().toISOString(), 'No se ha podido buscar actualizaciones:', e.message); }
+}
+
 // --- Con RECARGA=1, el servidor se cierra al cambiar su código; el script que lo arranca lo vuelve a abrir ---
 if (process.env.RECARGA === '1') { let t; const sal = () => { clearTimeout(t); t = setTimeout(() => process.kill(process.pid, 'SIGTERM'), 2000); };
   for (const p of [__filename, PUBLICO]) fs.watch(p, sal); }
@@ -410,6 +443,7 @@ if (process.argv.includes('--nueva-clave')) (async () => {
 })();
 else servidor.listen(PUERTO, () => {
   copia(); setInterval(copia, 3600000).unref();
+  if (process.env.RECARGA === '1' && process.env.ACTUALIZAR !== '0') { setTimeout(actualiza, 20000).unref(); setInterval(actualiza, 600000).unref(); }
   console.log(`App del taller en el puerto ${PUERTO}`);
   if (!hayMaestro()) console.log(process.env.CODIGO_INICIAL ? 'Crea el perfil maestro con tu CODIGO_INICIAL.' : `Código inicial para crear el perfil maestro: ${codigoInicial}`);
 });

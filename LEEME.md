@@ -10,7 +10,7 @@ Un perfil maestro que lo gestiona todo y un perfil por operario, que solo ve las
 4. En cada móvil Android: abre la dirección en Chrome y elige menú > «Añadir a pantalla de inicio».
 
 Los datos y las fotos están en la carpeta `datos`. Cada hora se comprueba la copia de seguridad: una copia de la base de datos por día (se guardan 30) y todas las fotos, en `datos\copias` (o en la carpeta que indique `DIR_COPIAS`).
-Si cambian los archivos de la app, se reinicia sola en unos segundos. El registro de errores está en `datos\registro.txt`.
+La app se actualiza sola: cada 10 minutos mira si hay una versión nueva en GitHub (daniespaipintura-crypto/taller-or), la descarga y se reinicia. La versión anterior queda en `datos\anterior`. Para desactivarlo, añade `set ACTUALIZAR=0` en `windows\arrancar.bat`. El registro de errores está en `datos\registro.txt`.
 
 ## Uso diario
 
