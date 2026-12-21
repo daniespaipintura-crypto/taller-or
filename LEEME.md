@@ -10,7 +10,7 @@ Un perfil maestro que lo gestiona todo y un perfil por operario, que solo ve las
 4. En cada móvil Android: abre la dirección en Chrome y elige menú > «Añadir a pantalla de inicio».
 
 Los datos y las fotos están en la carpeta `datos`. Cada hora se comprueba la copia de seguridad: una copia de la base de datos por día (se guardan 30) y todas las fotos, en `datos\copias` (o en la carpeta que indique `DIR_COPIAS`).
-La app se actualiza sola: cada 10 minutos mira si hay una versión nueva en GitHub (daniespaipintura-crypto/taller-or), la descarga y se reinicia. La versión anterior queda en `datos\anterior`. Para desactivarlo, añade `set ACTUALIZAR=0` en `windows\arrancar.bat`. El registro de errores está en `datos\registro.txt`.
+La app se actualiza sola: cada 10 minutos mira si hay una versión nueva en GitHub (daniespaipintura-crypto/taller-or), la descarga y se reinicia. La versión anterior queda en `datos\anterior`. Si una versión nueva no consigue arrancar tres veces seguidas, la app vuelve sola a la anterior. Los móviles que tengan la app abierta se recargan solos al llegar una versión nueva. La versión instalada se ve abajo en cualquier pantalla. Para desactivarlo, añade `set ACTUALIZAR=0` en `windows\arrancar.bat`. El registro de errores está en `datos\registro.txt`.
 
 ## Uso diario
 
@@ -18,7 +18,7 @@ La app se actualiza sola: cada 10 minutos mira si hay una versión nueva en GitH
 - El operario pone en marcha, para y valida sus apartados. Para validar uno hace falta al menos una foto hecha en ese apartado; la regla vale también para el maestro. De los de sus compañeros solo ve el nombre y cómo van.
 - La OR pasa a «Terminada» sola cuando todos los apartados están validados. Solo el maestro puede reabrir uno o marcar la OR como entregada.
 - Cada operario solo puede tener un tiempo en marcha. Si empieza otro apartado, el anterior se para solo.
-- Si alguien olvida parar, el maestro lo corrige dentro de la OR, en «Tiempos».
+- Si alguien olvida parar, la app lo avisa en rojo al día siguiente (en la OR y en «Operarios»); el maestro lo corrige dentro de la OR, en «Tiempos».
 - La app no tiene ningún campo para datos del propietario: esos se quedan en 4DC. No los escribas en notas ni en los detalles.
 - Una OR entregada desaparece de su lista.
 - Tras 5 contraseñas fallidas, ese usuario espera 15 minutos. Ponerle una contraseña nueva lo desbloquea.

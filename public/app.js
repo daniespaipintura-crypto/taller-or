@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = '21-12-2026 g';
+let VERSION = '', nueva = false;
 const EST = { pendiente: 'Pendiente', en_curso: 'En curso', parada: 'Parada', terminada: 'Terminada', entregada: 'Entregada' };
 const ESTOP = { pendiente: 'Pendiente', en_curso: 'En curso', parada: 'Parado', terminada: 'Validado' };
 const $ = s => document.querySelector(s);
@@ -15,10 +15,14 @@ let fin; const aviso = t => { $('#aviso').textContent = t; clearTimeout(fin); fi
 async function api(m, r, c) {
   let x; const blob = c instanceof Blob;
   try { x = await fetch('/api' + r, { method: m, headers: m === 'GET' ? {} : { 'X-Taller': '1', 'Content-Type': blob ? 'image/jpeg' : 'application/json' }, body: c === undefined ? undefined : blob ? c : JSON.stringify(c) }); } catch { throw Error('Sin conexión. Comprueba internet e inténtalo de nuevo.'); }
+  const v = x.headers.get('X-Version'); if (v && VERSION && v !== VERSION) { nueva = true; recarga(); }
   const d = await x.json().catch(() => ({}));
   if (!x.ok) { if (x.status === 401 && yo && r !== '/yo/clave') { yo = null; document.querySelector('dialog')?.close(); entrada(false); } throw Error(d.error || 'Algo ha fallado.'); }
   return d;
 }
+/** Hay una versión nueva en el servidor: se recarga la app en cuanto no haya nada a medias. */
+function recarga() { if (nueva && !document.querySelector('dialog') && !document.activeElement?.matches('input,textarea,select')) location.reload(); }
+document.addEventListener('close', recarga, true); document.addEventListener('focusout', () => setTimeout(recarga, 500));
 const hace = async (b, f, ok) => { if (b) b.disabled = true; try { await f(); if (ok) aviso(ok); await carga(true); } catch (e) { aviso(e.message); } finally { if (b) b.disabled = false; } };
 
 const hm = ms => { const m = Math.floor(ms / 60000); return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min`; };
@@ -80,7 +84,7 @@ function entrada(instalar) {
     campo(instalar ? 'Contraseña (mínimo 10 caracteres)' : 'Contraseña', { name: 'clave', type: 'password', required: true, autocomplete: instalar ? 'new-password' : 'current-password' }),
     instalar && campo('Repite la contraseña', { name: 'clave2', type: 'password', required: true, autocomplete: 'new-password' }), err, h('button.pri', null, instalar ? 'Crear y entrar' : 'Entrar'))));
 }
-async function arranca() { const r = await api('GET', '/yo'); yo = r.yo; firma = ''; if (!yo) return entrada(r.instalar); if (yo.rol !== 'maestro' && location.hash === '#equipo') location.hash = ''; await carga(true); }
+async function arranca() { const r = await api('GET', '/yo'); VERSION = r.version || ''; yo = r.yo; firma = ''; if (!yo) return entrada(r.instalar); if (yo.rol !== 'maestro' && location.hash === '#equipo') location.hash = ''; await carga(true); }
 
 // --- Carga y refresco ---
 const ruta = () => { const m = /^#or-(\d+)$/.exec(location.hash); return m ? { v: 'or', id: m[1] } : { v: location.hash === '#equipo' && yo?.rol === 'maestro' ? 'equipo' : 'lista' }; };
@@ -129,6 +133,7 @@ const tarjeta = (o, m) => h('button.or.' + o.estado, { onclick: () => location.h
   h('div.resumen', null, plano(o.piezas, 'mini'), h('div', null, h('b', null, o.vehiculo), h('span.trab', null, nombres(o.piezas)))),
   avance(o, m),
   h('small', null, [o.urgente && 'OR ' + o.numero, o.entrega && 'Entrega ' + dia(o.entrega), m && o.operaciones.some(p => !p.usuario_id && p.estado !== 'terminada') && 'Hay apartados sin asignar'].filter(Boolean).join(' · ')),
+  o.desde && o.desde < +inicioDia() && h('small.olvido', null, 'Tiempo en marcha desde ' + cuando(o.desde) + '. ¿Se olvidó parar?'),
   m && o.abiertos > 0 && h('small', null, h('b', null, o.operaciones.filter(p => p.trabajando).map(p => `${p.operario}: ${p.proceso}`).join(', '))));
 const columnas = (l, est, c, m) => h('div.tablero.' + c, null, est.map(e => [e, l.filter(o => o.estado === e)]).filter(([, x]) => c === 'm' || x.length).map(([e, x]) => h('section.col', null, h('h2', null, EST[e], h('span.sua', null, String(x.length))), x.map(o => tarjeta(o, m)))));
 function listaMaestro(l) {
@@ -270,7 +275,7 @@ function equipo(l) {
   const nuevo = () => dialogo('Nuevo operario', [campo('Nombre', { name: 'nombre', required: true, maxlength: 60 }), campo('Usuario para entrar', { name: 'usuario', required: true, autocapitalize: 'none', autocomplete: 'off', placeholder: 'por ejemplo, ana' }), contra('Contraseña (mínimo 8 caracteres)', true)], 'Crear operario', async f => { await api('POST', '/operarios', Object.fromEntries(new FormData(f))); aviso('Operario creado'); });
   const edita = u => dialogo('Editar ' + u.nombre, [campo('Nombre', { name: 'nombre', required: true, maxlength: 60, value: u.nombre }), contra('Contraseña nueva (déjala vacía para no cambiarla)', false)], 'Guardar', async f => { await api('PUT', '/operarios/' + u.id, Object.fromEntries(new FormData(f))); aviso('Cambios guardados'); });
   return [h('div.fila', null, h('h1.crece', null, 'Operarios'), h('button.pri', { onclick: nuevo }, 'Nuevo operario')), l.length ? h('div.gente', null, l.map(u => h('article' + (u.en ? '.en' : '') + (u.activo ? '' : '.off'), null, h('div', null, h('h2', null, u.nombre), h('small', null, 'Usuario: ' + u.usuario)),
-    u.en ? h('div.fila', null, mat(u.en.matricula), h('b', null, `OR ${u.en.numero}, ${u.en.proceso || ''}`), cuenta(u.ahora - u.en.inicio, 1)) : h('span', null, u.activo ? 'Sin trabajo en marcha' : 'Desactivado: no puede entrar'),
+    u.en ? h('div.fila', null, mat(u.en.matricula), h('b', null, `OR ${u.en.numero}, ${u.en.proceso || ''}`), cuenta(u.ahora - u.en.inicio, 1), u.en.inicio < +inicioDia() && h('small.olvido', null, 'En marcha desde ' + cuando(u.en.inicio) + '. ¿Se olvidó parar?')) : h('span', null, u.activo ? 'Sin trabajo en marcha' : 'Desactivado: no puede entrar'),
     h('dl.datos', null, [['Hoy', cuenta(u.hoy, u.en ? 1 : 0)], ['Esta semana', cuenta(u.semana, u.en ? 1 : 0)], ['Apartados por hacer', String(u.abiertas)]].map(([k, v]) => h('div', null, h('dt', null, k), h('dd', null, v)))),
     h('div.fila', null, h('button', { onclick: () => edita(u) }, 'Nombre y contraseña'), h('button', { onclick: e => u.activo ? confirma('Desactivar a ' + u.nombre, 'No podrá entrar y se parará su tiempo. Sus trabajos y tiempos se conservan.', 'Desactivar', () => api('PUT', '/operarios/' + u.id, { activo: false })) : hace(e.target, () => api('PUT', '/operarios/' + u.id, { activo: true }), 'Operario activado') }, u.activo ? 'Desactivar' : 'Activar'))))) : h('p.vacio', null, 'Crea un operario para poder asignarle órdenes.')];
 }

@@ -15,6 +15,22 @@ const PUERTO = Number(process.env.PORT || 3000);
 const PRODUCCION = process.env.NODE_ENV === 'production';
 const DIA = 86400000;
 
+// --- Vuelta atrás: si después de una actualización el servidor se cae 3 veces seguidas al arrancar,
+//     se recuperan los archivos de datos/anterior y se vuelve a arrancar con la versión que funcionaba ---
+const ARRANQUES = path.join(DATOS, 'arranques.json'), ULTIMA = path.join(DATOS, 'ultima-actualizacion.json');
+if (process.env.RECARGA === '1') try {
+  const a = fs.existsSync(ARRANQUES) ? JSON.parse(fs.readFileSync(ARRANQUES, 'utf8')) : { n: 0, t: 0 };
+  const n = Date.now() - a.t < 120000 ? a.n + 1 : 1;
+  fs.writeFileSync(ARRANQUES, JSON.stringify({ n, t: Date.now() }));
+  if (n >= 3 && fs.existsSync(ULTIMA)) {
+    const u = JSON.parse(fs.readFileSync(ULTIMA, 'utf8'));
+    for (const p of u.archivos) { const o = path.join(DATOS, 'anterior', p); if (fs.existsSync(o)) fs.copyFileSync(o, path.join(__dirname, p)); }
+    fs.rmSync(ULTIMA); fs.rmSync(ARRANQUES);
+    console.error(new Date().toISOString(), `La versión ${String(u.sha).slice(0, 7)} no arranca: se ha vuelto a la anterior.`);
+    process.exit(1);
+  }
+} catch (e) { console.error('Control de arranque:', e.message); }
+
 const db = new DatabaseSync(path.join(DATOS, 'taller.db'));
 db.exec(`
 PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;
@@ -34,6 +50,7 @@ CREATE TABLE IF NOT EXISTS fichajes(id INTEGER PRIMARY KEY, orden_id INTEGER NOT
 CREATE UNIQUE INDEX IF NOT EXISTS un_fichaje_abierto ON fichajes(usuario_id) WHERE fin IS NULL;
 CREATE TABLE IF NOT EXISTS notas(id INTEGER PRIMARY KEY, orden_id INTEGER NOT NULL REFERENCES ordenes(id) ON DELETE CASCADE, usuario_id INTEGER NOT NULL REFERENCES usuarios(id), texto TEXT NOT NULL, creado INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS fotos(id INTEGER PRIMARY KEY, orden_id INTEGER NOT NULL REFERENCES ordenes(id) ON DELETE CASCADE, operacion_id INTEGER REFERENCES operaciones(id), valoracion INTEGER NOT NULL DEFAULT 0, usuario_id INTEGER NOT NULL REFERENCES usuarios(id), archivo TEXT NOT NULL, creado INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS fi_orden ON fichajes(orden_id); CREATE INDEX IF NOT EXISTS fi_usuario ON fichajes(usuario_id, inicio);
 CREATE TABLE IF NOT EXISTS materiales(id INTEGER PRIMARY KEY, orden_id INTEGER NOT NULL REFERENCES ordenes(id) ON DELETE CASCADE, usuario_id INTEGER NOT NULL REFERENCES usuarios(id), referencia TEXT NOT NULL DEFAULT '', descripcion TEXT NOT NULL, cantidad REAL NOT NULL, creado INTEGER NOT NULL);
 `);
 
@@ -162,7 +179,7 @@ function vista(yo, o, detalle) {
   });
   if (!m) { const l = r.operaciones.filter(p => p.mia), n = e => l.filter(p => p.estado === e).length; r.estado = resume(l.length, n('terminada'), n('en_curso'), n('parada')); }
   const mios = m ? fs : fs.filter(f => f.usuario_id === yo.id);
-  r.tiempo = suma(mios); r.abiertos = mios.filter(f => !f.fin).length;
+  r.tiempo = suma(mios); r.abiertos = mios.filter(f => !f.fin).length; const ab = mios.filter(f => !f.fin).map(f => f.inicio); r.desde = ab.length ? Math.min(...ab) : null;
   if (detalle) {
     const con = (t, cols) => todos(`SELECT t.id,t.usuario_id,u.nombre autor,${cols} FROM ${t} t JOIN usuarios u ON u.id=t.usuario_id WHERE t.orden_id=? ORDER BY t.id DESC`, o.id);
     r.notas = con('notas', 't.texto,t.creado'); r.fotos = fotos.filter(f => !f.operacion_id && !f.valoracion); r.valoracion = fotos.filter(f => f.valoracion);
@@ -205,7 +222,7 @@ const borraArchivos = l => { for (const f of l) try { fs.rmSync(path.join(FOTOS,
 const rutas = [];
 const ruta = (metodo, patron, acceso, f) => rutas.push({ metodo, er: new RegExp('^/api' + patron.replace(/:id/g, '(\\d{1,12})') + '$'), acceso, f });
 
-ruta('GET', '/yo', 'libre', ({ req }) => ({ yo: quien(req) || null, instalar: !hayMaestro() }));
+ruta('GET', '/yo', 'libre', ({ req }) => ({ yo: quien(req) || null, instalar: !hayMaestro(), version: VERSION }));
 ruta('POST', '/instalar', 'libre', async ({ req, res }) => {
   const c = await leeJson(req);
   if (hayMaestro()) falla(409, 'La app ya está configurada.');
@@ -315,7 +332,7 @@ function fotoPara(yo, f) {
 ruta('GET', '/fotos/:id', 'sesion', ({ res, yo, id }) => {
   const f = uno('SELECT * FROM fotos WHERE id=?', id) || falla(404, 'La foto no existe.'); fotoPara(yo, f);
   const p = path.join(FOTOS, f.archivo); if (!fs.existsSync(p)) falla(404, 'La foto no existe.');
-  res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'private, no-cache' }); fs.createReadStream(p).on('error', () => res.destroy()).pipe(res); return undefined;
+  res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'private, max-age=31536000, immutable' }); /* una foto nunca cambia */ fs.createReadStream(p).on('error', () => res.destroy()).pipe(res); return undefined;
 });
 for (const t of ['notas', 'fotos', 'materiales']) ruta('DELETE', `/${t}/:id`, 'sesion', ({ yo, id }) => {
   const x = uno(`SELECT * FROM ${t} WHERE id=?`, id) || falla(404, 'Ya no existe.'); ordenPara(yo, x.orden_id);
@@ -357,12 +374,14 @@ ruta('GET', '/copia', 'maestro', ({ res }) => {
 // --- Servidor ---
 const PUBLICO = path.join(__dirname, 'public');
 const TIPOS = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
-const estaticos = new Map(fs.readdirSync(PUBLICO).map(f => ['/' + f, [TIPOS[path.extname(f)], fs.readFileSync(path.join(PUBLICO, f))]]));
+const estaticos = new Map(fs.readdirSync(PUBLICO).filter(f => TIPOS[path.extname(f)]).map(f => { const b = fs.readFileSync(path.join(PUBLICO, f)); return ['/' + f, [TIPOS[path.extname(f)], b, '"' + sha(b).slice(0, 16) + '"']]; }));
+/** Versión instalada: el commit de GitHub si se actualizó solo; si no, una huella de los archivos. */
+const VERSION = (() => { try { return fs.readFileSync(path.join(DATOS, 'version.txt'), 'utf8').trim().slice(0, 7); } catch { return sha(fs.readFileSync(__filename) + [...estaticos.values()].map(e => e[2]).join()).slice(0, 7); } })();
 estaticos.set('/', estaticos.get('/index.html'));
 
 const servidor = http.createServer(async (req, res) => {
   res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' blob: data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
-  res.setHeader('X-Content-Type-Options', 'nosniff'); res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('X-Version', VERSION); res.setHeader('X-Content-Type-Options', 'nosniff'); res.setHeader('Referrer-Policy', 'no-referrer');
   // Solo por el túnel (https): en http://localhost obligaría al navegador a usar https.
   if (PRODUCCION && req.headers['x-forwarded-proto'] === 'https') res.setHeader('Strict-Transport-Security', 'max-age=31536000');
   try {
@@ -371,7 +390,8 @@ const servidor = http.createServer(async (req, res) => {
     if (!url.pathname.startsWith('/api/')) {
       const e = estaticos.get(url.pathname);
       if (!e || !['GET', 'HEAD'].includes(req.method)) { res.writeHead(404); res.end(); return; }
-      res.writeHead(200, { 'Content-Type': e[0], 'Cache-Control': 'no-cache' }); res.end(req.method === 'HEAD' ? undefined : e[1]); return;
+      if (req.headers['if-none-match'] === e[2]) { res.writeHead(304, { ETag: e[2], 'Cache-Control': 'no-cache' }); res.end(); return; }
+      res.writeHead(200, { 'Content-Type': e[0], 'Cache-Control': 'no-cache', ETag: e[2] }); res.end(req.method === 'HEAD' ? undefined : e[1]); return;
     }
     // Una web ajena no puede añadir esta cabecera: evita peticiones falsificadas.
     if (req.method !== 'GET' && req.headers['x-taller'] !== '1') falla(403, 'Petición no permitida.');
@@ -396,7 +416,7 @@ function copia() {
   try {
     const dir = path.join(COPIAS, 'fotos'); fs.mkdirSync(dir, { recursive: true });
     const hoy = new Date().toLocaleDateString('sv-SE'), f = path.join(COPIAS, `taller-${hoy}.db`);
-    if (!fs.existsSync(f)) { db.exec(`VACUUM INTO '${f.replace(/'/g, "''")}'`); console.log(new Date().toISOString(), 'Copia guardada:', f); }
+    if (!fs.existsSync(f)) { db.exec('PRAGMA optimize'); db.exec(`VACUUM INTO '${f.replace(/'/g, "''")}'`); console.log(new Date().toISOString(), 'Copia guardada:', f); }
     fs.readdirSync(COPIAS).filter(n => /^taller-.*\.db$/.test(n)).sort().slice(0, -30).forEach(n => fs.rmSync(path.join(COPIAS, n)));
     for (const n of fs.readdirSync(FOTOS)) if (!fs.existsSync(path.join(dir, n))) fs.copyFileSync(path.join(FOTOS, n), path.join(dir, n));
   } catch (e) { console.error(new Date().toISOString(), 'No se ha podido hacer la copia:', e.message); }
@@ -405,7 +425,7 @@ function copia() {
 // Cada 10 minutos mira si hay una versión nueva del repositorio público. Si la hay, guarda una copia de los
 // archivos actuales en datos/anterior, escribe los nuevos y el servidor se reinicia solo (ver RECARGA).
 const REPO = process.env.REPO || 'daniespaipintura-crypto/taller-or';
-const ACTUALIZABLES = p => p === 'server.js' || p === 'package.json' || p === 'LEEME.md' || /^public\/[\w.-]+$/.test(p) || /^windows\/[\w.-]+\.bat$/.test(p);
+const ACTUALIZABLES = p => p === 'server.js' || p === 'package.json' || p === 'LEEME.md' || /^public\/[\w.-]+$/.test(p) || (/^windows\/[\w.-]+\.bat$/.test(p) && p !== 'windows/arrancar.bat'); // arrancar.bat está en marcha: no se toca
 async function actualiza() {
   const marca = path.join(DATOS, 'version.txt');
   try {
@@ -430,6 +450,7 @@ async function actualiza() {
       fs.mkdirSync(path.dirname(destino), { recursive: true }); fs.writeFileSync(destino + '.nuevo', contenido); fs.renameSync(destino + '.nuevo', destino);
     }
     fs.writeFileSync(marca, sha);
+    if (nuevos.length) fs.writeFileSync(ULTIMA, JSON.stringify({ sha, archivos: nuevos.map(n => n[0]) }));
     console.log(new Date().toISOString(), `Actualizado a ${sha.slice(0, 7)}: ${nuevos.map(n => n[0]).join(', ') || 'sin cambios en archivos'}`);
   } catch (e) { console.error(new Date().toISOString(), 'No se ha podido buscar actualizaciones:', e.message); }
 }
@@ -446,9 +467,9 @@ if (process.argv.includes('--nueva-clave')) (async () => {
 })();
 else servidor.listen(PUERTO, () => {
   copia(); setInterval(copia, 3600000).unref();
+  setTimeout(() => { for (const f of [ARRANQUES, ULTIMA]) fs.rmSync(f, { force: true }); }, 90000).unref(); // 90 s sin caerse: versión buena
   if (process.env.RECARGA === '1' && process.env.ACTUALIZAR !== '0') { setTimeout(actualiza, 20000).unref(); setInterval(actualiza, 600000).unref(); }
   console.log(`App del taller en el puerto ${PUERTO}`);
   if (!hayMaestro()) console.log(process.env.CODIGO_INICIAL ? 'Crea el perfil maestro con tu CODIGO_INICIAL.' : `Código inicial para crear el perfil maestro: ${codigoInicial}`);
 });
 for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => { servidor.close(() => { db.close(); process.exit(0); }); servidor.closeIdleConnections(); setTimeout(() => process.exit(0), 5000).unref(); });
-// x

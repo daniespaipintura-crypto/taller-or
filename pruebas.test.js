@@ -52,6 +52,11 @@ test('fotos de la valoración: solo el maestro las añade, los operarios de la O
   const d = (await M('GET', `/ordenes/${o}`)).d; a.equal(d.valoracion.length, 1); a.ok(!d.fotos.some(f => f.id === d.valoracion[0].id));
   const c = as.includes(ana) ? J : L; a.equal((await c('GET', `/fotos/${d.valoracion[0].id}`)).c, 200); a.equal((await c('DELETE', `/fotos/${d.valoracion[0].id}`)).c, 403); a.equal((await M('DELETE', `/fotos/${d.valoracion[0].id}`)).c, 200);
 });
+test('caché: estáticos con ETag, fotos inmutables y versión en cabecera', async () => {
+  const r = await fetch(`http://localhost:${P}/app.js`); await r.text(); const e = r.headers.get('etag'); a.ok(e); a.ok(r.headers.get('x-version'));
+  a.equal((await fetch(`http://localhost:${P}/app.js`, { headers: { 'if-none-match': e } })).status, 304);
+  a.ok((await M('GET', '/yo')).d.version);
+});
 test('quitar una OR, desactivar y bloquear', async () => {
   const o = (await M('GET', `/ordenes/${o1}`)).d; await J('POST', `/apartados/${o.operaciones[0].id}/empezar`, {});
   await M('PUT', `/ordenes/${o1}`, { ...o, operaciones: [{ ...o.operaciones[0], usuario_id: luis }] }); a.equal((await J('GET', `/ordenes/${o1}`)).c, 404); a.equal((await M('GET', `/ordenes/${o1}`)).d.estado, 'parada');
