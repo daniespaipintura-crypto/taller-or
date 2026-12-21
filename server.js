@@ -377,7 +377,11 @@ const TIPOS = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
 const estaticos = new Map(fs.readdirSync(PUBLICO).filter(f => TIPOS[path.extname(f)]).map(f => { const b = fs.readFileSync(path.join(PUBLICO, f)); return ['/' + f, [TIPOS[path.extname(f)], b, '"' + sha(b).slice(0, 16) + '"']]; }));
 /** Versión instalada: el commit de GitHub si se actualizó solo; si no, una huella de los archivos. */
 const VERSION = (() => { try { return fs.readFileSync(path.join(DATOS, 'version.txt'), 'utf8').trim().slice(0, 7); } catch { return sha(fs.readFileSync(__filename) + [...estaticos.values()].map(e => e[2]).join()).slice(0, 7); } })();
-estaticos.set('/', estaticos.get('/index.html'));
+// index.html pide app.js y app.css con la versión en la dirección: tras cada actualización, el móvil
+// descarga los archivos nuevos aunque tenga guardados los anteriores. index.html nunca se guarda.
+{ const i = estaticos.get('/index.html'); const huella = p => (estaticos.get(p)?.[2] || '').replace(/"/g, '');
+  const b = Buffer.from(i[1].toString().replace('/app.js"', `/app.js?v=${huella('/app.js')}"`).replace('/app.css"', `/app.css?v=${huella('/app.css')}"`));
+  estaticos.set('/index.html', [i[0], b, '"' + sha(b).slice(0, 16) + '"', 'no-store']); estaticos.set('/', estaticos.get('/index.html')); }
 
 const servidor = http.createServer(async (req, res) => {
   res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' blob: data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
@@ -390,8 +394,9 @@ const servidor = http.createServer(async (req, res) => {
     if (!url.pathname.startsWith('/api/')) {
       const e = estaticos.get(url.pathname);
       if (!e || !['GET', 'HEAD'].includes(req.method)) { res.writeHead(404); res.end(); return; }
-      if (req.headers['if-none-match'] === e[2]) { res.writeHead(304, { ETag: e[2], 'Cache-Control': 'no-cache' }); res.end(); return; }
-      res.writeHead(200, { 'Content-Type': e[0], 'Cache-Control': 'no-cache', ETag: e[2] }); res.end(req.method === 'HEAD' ? undefined : e[1]); return;
+      const cc = e[3] || (url.search ? 'public, max-age=31536000, immutable' : 'no-cache');
+      if (!e[3] && req.headers['if-none-match'] === e[2]) { res.writeHead(304, { ETag: e[2], 'Cache-Control': cc }); res.end(); return; }
+      res.writeHead(200, { 'Content-Type': e[0], 'Cache-Control': cc, ETag: e[2] }); res.end(req.method === 'HEAD' ? undefined : e[1]); return;
     }
     // Una web ajena no puede añadir esta cabecera: evita peticiones falsificadas.
     if (req.method !== 'GET' && req.headers['x-taller'] !== '1') falla(403, 'Petición no permitida.');
