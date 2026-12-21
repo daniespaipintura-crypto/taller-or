@@ -143,9 +143,11 @@ function listaMaestro(l) {
       h('button', { onclick: () => { filtro.entregadas = !filtro.entregadas; carga(true); } }, filtro.entregadas ? 'Ver abiertas' : 'Ver entregadas')), zona];
 }
 /** Botón que abre la cámara o la galería y sube las fotos a la dirección indicada. */
-function botonFoto(r, t, clase = '') {
-  const b = h('button' + clase, { type: 'button', onclick: () => i.click() }, t), i = h('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true, onchange: async () => {
-    const fs = [...i.files]; let mal = 0, msg = ''; if (!fs.length) return; b.disabled = true; b.textContent = 'Subiendo…';
+/** Con «camara», el móvil abre directamente la cámara trasera y solo se aceptan fotos recién hechas. */
+function botonFoto(r, t, camara) {
+  const b = h('button', { type: 'button', onclick: () => i.click() }, t), i = h('input', { type: 'file', accept: 'image/*', multiple: !camara, capture: camara && 'environment', hidden: true, onchange: async () => {
+    const fs = [...i.files]; let mal = 0, msg = ''; if (!fs.length) return;
+    if (camara && fs.some(f => Date.now() - f.lastModified > 10 * 60000)) { i.value = ''; return aviso('Haz la foto con la cámara en este momento; no se pueden subir fotos de la galería.'); } b.disabled = true; b.textContent = 'Subiendo…';
     for (const f of fs) try { await api('POST', r, await reduce(f)); } catch (x) { mal++; msg = x.message; }
     if (!yo) return; aviso(mal ? `No se han subido ${mal} de ${fs.length}. ${msg}` : fs.length > 1 ? 'Fotos añadidas' : 'Foto añadida'); b.disabled = false; b.textContent = t; i.value = ''; carga(true); } });
   return [i, b];
@@ -157,7 +159,7 @@ const manda = (r, ok) => e => hace(e.target, () => api('POST', r), ok);
 const valida = (o, p) => () => confirma(`Validar ${p.proceso}, OR ${o.numero}`, (p.tiempo || p.trabajando ? 'Das por hecho este apartado y se para su tiempo.' : 'Este apartado no tiene ningún tiempo registrado. ¿Lo das por hecho igualmente?') + (yo.rol === 'maestro' ? '' : ' Después solo el maestro puede reabrirlo.'), 'Validar', async () => { await api('POST', `/apartados/${p.id}/validar`); aviso(p.proceso + ' validado'); });
 const bloque = (o, p) => h('section.ahora', null, h('div.fila', null, mat(o.matricula, true), h('span', null, 'OR ' + o.numero)), h('div.resumen', null, plano(o.piezas, 'mini'), h('div', null, h('b', null, o.vehiculo), h('span', null, nombres(o.piezas)))),
   h('div', null, h('h2', null, p.proceso), p.detalle && h('p.obra', null, p.detalle)), h('div', null, h('div.reloj', null, cuenta(p.tiempo, 1, hms)), 'Tu tiempo en este apartado'),
-  h('div.fila', null, h('button', { onclick: manda(`/apartados/${p.id}/parar`, 'Tiempo parado') }, 'Parar'), botonFoto(`/apartados/${p.id}/fotos`, 'Hacer foto'), h('button', { disabled: !p.fotos.length, onclick: valida(o, p) }, 'Validar')), h('p', null, p.fotos.length ? `Fotos de este apartado: ${p.fotos.length}` : FALTA), h('button.txt', { onclick: () => location.hash = '#or-' + o.id }, 'Ver la OR completa'));
+  h('div.fila', null, h('button', { onclick: manda(`/apartados/${p.id}/parar`, 'Tiempo parado') }, 'Parar'), botonFoto(`/apartados/${p.id}/fotos`, 'Hacer foto', true), h('button', { disabled: !p.fotos.length, onclick: valida(o, p) }, 'Validar')), h('p', null, p.fotos.length ? `Fotos de este apartado: ${p.fotos.length}` : FALTA), h('button.txt', { onclick: () => location.hash = '#or-' + o.id }, 'Ver la OR completa'));
 function listaOperario(l) {
   const a = l.find(o => o.abiertos), r = l.filter(o => o !== a);
   return [h('h1', null, a ? 'Trabajando ahora' : 'Tus órdenes'), a && bloque(a, a.operaciones.find(p => p.mia && p.trabajando)), r.length ? columnas(r, ['en_curso', 'parada', 'pendiente', 'terminada'], 'o') : !a && h('p.vacio', null, 'No tienes ninguna OR asignada.')];
@@ -177,7 +179,7 @@ function detalle(o, m) {
     return h('article.op.' + p.estado + (puede ? '' : '.otro'), null, h('div.fila', null, h('h3.crece', null, p.proceso), h('b', null, ESTOP[p.estado])), p.detalle && h('p.obra', null, p.detalle),
       h('small', null, [p.mia ? 'Asignado a ti' : p.operario || 'Sin asignar', p.validada_en && `validado por ${p.validador || 'el maestro'}, ${cuando(p.validada_en)}`].filter(Boolean).join(' · '), puede && (p.tiempo > 0 || p.trabajando) && [' · ', h('b', null, cuenta(p.tiempo, p.trabajando ? 1 : 0, p.trabajando && !m ? hms : hm))]),
       puede && p.fotos.length > 0 && galeria(p.fotos, f => abierto && mio(f)), puede && abierto && !p.fotos.length && h('small', null, FALTA),
-      puede && h('div.fila', null, abierto && [p.mia && !p.trabajando && h('button.pri', { onclick: manda(`/apartados/${p.id}/empezar`, 'Tiempo en marcha') }, p.tiempo ? 'Seguir' : 'Empezar'), p.trabajando && h('button', { onclick: manda(`/apartados/${p.id}/parar`, 'Tiempo parado') }, 'Parar'), botonFoto(`/apartados/${p.id}/fotos`, 'Hacer foto'), h('button', { disabled: !p.fotos.length, onclick: valida(o, p) }, 'Validar')],
+      puede && h('div.fila', null, abierto && [p.mia && !p.trabajando && h('button.pri', { onclick: manda(`/apartados/${p.id}/empezar`, 'Tiempo en marcha') }, p.tiempo ? 'Seguir' : 'Empezar'), p.trabajando && h('button', { onclick: manda(`/apartados/${p.id}/parar`, 'Tiempo parado') }, 'Parar'), botonFoto(`/apartados/${p.id}/fotos`, 'Hacer foto', true), h('button', { disabled: !p.fotos.length, onclick: valida(o, p) }, 'Validar')],
         m && p.estado === 'terminada' && o.estado !== 'entregada' && h('button', { onclick: manda(`/apartados/${p.id}/reabrir`, 'Apartado reabierto') }, 'Reabrir'))); };
   return [h('div', null, h('button.txt', { onclick: () => location.hash = '' }, 'Volver a las órdenes')), h('section.ficha.' + o.estado, null,
     h('div.cab', null, h('div.fila', null, h('h1', null, 'OR ' + o.numero), h('b.est', null, EST[o.estado]), o.urgente ? h('span.urg', null, 'Urgente') : ''), h('div', null, mat(o.matricula, true)),
