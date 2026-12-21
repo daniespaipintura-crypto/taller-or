@@ -226,8 +226,10 @@ function detalle(o, m) {
       h('dl.datos', null, dato('Vehículo', o.vehiculo), dato('Color', o.color), dato('Código de color', o.codigo_color), dato('Bastidor', o.bastidor))),
     plano(o.piezas, 'grande'),
     h('div.cab', null, h('div', null, h('h3', null, 'Reparar y pintar'), h('p.obra', null, nombres(o.piezas) || 'Sin piezas marcadas')), h('div', null, h('h3', null, m ? 'Avance' : 'Tus apartados'), avance(o, m)),
-      h('dl.datos', null, dato('Entrega', o.entrega && dia(o.entrega)), dato(m ? 'Tiempo total' : 'Tu tiempo', cuenta(o.tiempo, o.abiertos, hms))), acciones && h('div.fila', null, acciones))),
-  (m || o.valoracion.length > 0) && sec('Fotos de la valoración', m && fotosValoracion(o), o.valoracion.length ? galeria(o.valoracion, () => m && o.estado !== 'entregada') : h('p.sua', null, 'Añade las fotos de los daños: desde la galería si ya las tienes, o con la cámara si tienes el vehículo delante.')),
+      h('dl.datos', null, dato('Entrega', o.entrega && dia(o.entrega)), dato(m ? 'Tiempo total' : 'Tu tiempo', cuenta(o.tiempo, o.abiertos, hms))), acciones && h('div.fila', null, acciones)),
+    // Fotos de la valoración: forman parte del encabezamiento; todos las ven y solo el maestro las añade.
+    h('section.sec.valoracion', null, h('div.fila', null, h('h2', null, 'Fotos de la valoración'), m && o.estado !== 'entregada' && fotosValoracion(o)),
+      o.valoracion.length ? galeria(o.valoracion, () => m && o.estado !== 'entregada') : h('p', null, m ? 'Añade las fotos de los daños: desde la galería si ya las tienes, o con la cámara si tienes el vehículo delante.' : 'Todavía no hay fotos de la valoración.'))),
   sec('Apartados', null, h('div.ops', null, o.operaciones.map(apartado))), h('div.det', null, h('div', null,
     sec('Otras fotos', botonFoto(`/ordenes/${o.id}/fotos`, 'Añadir foto', true), o.fotos.length ? galeria(o.fotos, mio) : h('p.sua', null, 'Aquí van las fotos generales del vehículo, por ejemplo al llegar.'))),
   h('div', null,
