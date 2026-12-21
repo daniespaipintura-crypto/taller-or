@@ -18,8 +18,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "$ErrorActionPreference='Stop';" ^
   "$t=Join-Path $env:TEMP ('taller-'+[guid]::NewGuid());" ^
   "New-Item -ItemType Directory $t | Out-Null;" ^
-  "Invoke-WebRequest 'https://github.com/daniespaipintura-crypto/taller-or/archive/refs/heads/main.zip' -OutFile \"$t\a.zip\" -UseBasicParsing;" ^
-  "Expand-Archive \"$t\a.zip\" $t;" ^
+  "Invoke-WebRequest 'https://github.com/daniespaipintura-crypto/taller-or/archive/refs/heads/main.zip' -OutFile (Join-Path $t 'a.zip') -UseBasicParsing;" ^
+  "Expand-Archive (Join-Path $t 'a.zip') $t;" ^
   "$o=Get-ChildItem $t -Directory | Select-Object -First 1;" ^
   "foreach($d in 'public','windows'){ Copy-Item (Join-Path $o.FullName $d) $env:APP -Recurse -Force };" ^
   "foreach($f in 'package.json','LEEME.md'){ Copy-Item (Join-Path $o.FullName $f) $env:APP -Force };" ^
