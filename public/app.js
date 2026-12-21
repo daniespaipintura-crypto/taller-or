@@ -1,4 +1,5 @@
 'use strict';
+const VERSION = '21-12-2026 b';
 const EST = { pendiente: 'Pendiente', en_curso: 'En curso', parada: 'Parada', terminada: 'Terminada', entregada: 'Entregada' };
 const ESTOP = { pendiente: 'Pendiente', en_curso: 'En curso', parada: 'Parado', terminada: 'Validado' };
 const $ = s => document.querySelector(s);
@@ -105,7 +106,7 @@ function pinta(r, d) {
   const nav = (t, hash) => h('button', { 'aria-current': (r.v === 'equipo') === (hash === '#equipo') ? 'page' : null, onclick: () => { if (location.hash === hash || (!location.hash && hash === '#')) carga(true); else location.hash = hash; } }, t);
   const m = yo.rol === 'maestro';
   $('#app').replaceChildren(h('header', null, h('b', null, yo.nombre), m && [nav('Órdenes', '#'), nav('Operarios', '#equipo'), h('button', { onclick: ajustes }, 'Ajustes')], h('button', { onclick: salir }, 'Salir')),
-    h('main', null, r.v === 'or' ? detalle(d, m) : r.v === 'equipo' ? equipo(d) : m ? listaMaestro(d) : listaOperario(d)));
+    h('main', null, h('small.version', null, 'Versión ' + VERSION), r.v === 'or' ? detalle(d, m) : r.v === 'equipo' ? equipo(d) : m ? listaMaestro(d) : listaOperario(d)));
 }
 async function salir() { try { await api('POST', '/salir'); yo = null; location.hash = ''; entrada(false); } catch (e) { aviso(e.message); } }
 function ajustes() {
@@ -177,7 +178,8 @@ function detalle(o, m) {
     h('button.txt.mal', { onclick: () => confirma('Borrar la OR ' + o.numero, 'Se borran también sus apartados, tiempos, notas, materiales y fotos. No se puede deshacer.', 'Borrar la OR', async () => { await api('DELETE', '/ordenes/' + o.id); location.hash = ''; }) }, 'Borrar')];
   const apartado = p => { const puede = p.mia || m, abierto = p.estado !== 'terminada' && o.estado !== 'entregada';
     return h('article.op.' + p.estado + (puede ? '' : '.otro'), null, h('div.fila', null, h('h3.crece', null, p.proceso), h('b', null, ESTOP[p.estado])), p.detalle && h('p.obra', null, p.detalle),
-      h('small', null, [p.mia ? 'Asignado a ti' : p.operario || 'Sin asignar', p.validada_en && `validado por ${p.validador || 'el maestro'}, ${cuando(p.validada_en)}`].filter(Boolean).join(' · '), puede && (p.tiempo > 0 || p.trabajando) && [' · ', h('b', null, cuenta(p.tiempo, p.trabajando ? 1 : 0, p.trabajando && !m ? hms : hm))]),
+      h('small', null, [p.mia ? 'Asignado a ti' : p.operario || 'Sin asignar', p.validada_en && `validado por ${p.validador || 'el maestro'}, ${cuando(p.validada_en)}`].filter(Boolean).join(' · ')),
+      puede && h('div.tiempo', null, h('span', null, p.trabajando ? 'Tiempo en marcha' : 'Tiempo fichado'), h('b', null, cuenta(p.tiempo, p.trabajando ? 1 : 0, hms))),
       puede && p.fotos.length > 0 && galeria(p.fotos, f => abierto && mio(f)), puede && abierto && !p.fotos.length && h('small', null, FALTA),
       puede && h('div.fila', null, abierto && [p.mia && !p.trabajando && h('button.pri', { onclick: manda(`/apartados/${p.id}/empezar`, 'Tiempo en marcha') }, p.tiempo ? 'Seguir' : 'Empezar'), p.trabajando && h('button', { onclick: manda(`/apartados/${p.id}/parar`, 'Tiempo parado') }, 'Parar'), botonFoto(`/apartados/${p.id}/fotos`, 'Hacer foto', true), h('button', { disabled: !p.fotos.length, onclick: valida(o, p) }, 'Validar')],
         m && p.estado === 'terminada' && o.estado !== 'entregada' && h('button', { onclick: manda(`/apartados/${p.id}/reabrir`, 'Apartado reabierto') }, 'Reabrir'))); };
@@ -186,7 +188,7 @@ function detalle(o, m) {
       h('dl.datos', null, dato('Vehículo', o.vehiculo), dato('Color', o.color), dato('Código de color', o.codigo_color), dato('Bastidor', o.bastidor))),
     plano(o.piezas, 'grande'),
     h('div.cab', null, h('div', null, h('h3', null, 'Reparar y pintar'), h('p.obra', null, nombres(o.piezas) || 'Sin piezas marcadas')), h('div', null, h('h3', null, m ? 'Avance' : 'Tus apartados'), avance(o, m)),
-      h('dl.datos', null, dato('Entrega', o.entrega && dia(o.entrega)), dato(m ? 'Tiempo total' : 'Tu tiempo', cuenta(o.tiempo, o.abiertos))), acciones && h('div.fila', null, acciones))),
+      h('dl.datos', null, dato('Entrega', o.entrega && dia(o.entrega)), dato(m ? 'Tiempo total' : 'Tu tiempo', cuenta(o.tiempo, o.abiertos, hms))), acciones && h('div.fila', null, acciones))),
   sec('Apartados', null, h('div.ops', null, o.operaciones.map(apartado))), h('div.det', null, h('div', null,
     sec('Otras fotos', botonFoto(`/ordenes/${o.id}/fotos`, 'Añadir foto'), o.fotos.length ? galeria(o.fotos, mio) : h('p.sua', null, 'Aquí van las fotos generales del vehículo, por ejemplo al llegar.'))),
   h('div', null,
@@ -194,7 +196,7 @@ function detalle(o, m) {
       lista(o.materiales, x => h('li', null, h('div', null, h('b', null, x.cantidad.toLocaleString('es-ES') + ' × '), x.descripcion, h('br'), h('small', null, [x.referencia && 'Ref. ' + x.referencia, x.autor].filter(Boolean).join(' · '))), quita('materiales', x, 'material')), 'Nada apuntado.')),
     sec('Notas', h('button', { onclick: () => dialogo('Añadir nota', campo('Nota', { name: 'texto', required: true, maxlength: 2000 }, 'textarea'), 'Guardar nota', f => api('POST', `/ordenes/${o.id}/notas`, { texto: f.texto.value })) }, 'Añadir'),
       lista(o.notas, x => h('li', null, h('div', null, x.texto, h('br'), h('small', null, `${x.autor}, ${cuando(x.creado)}`)), quita('notas', x, 'nota')), 'Sin notas.')),
-    sec(m ? 'Tiempos' : 'Tus tiempos', null, lista(o.fichajes, x => h('li', null, h('div', null, h('b', null, [m && x.autor, x.proceso].filter(Boolean).join(', ') + ' · '), x.fin ? hm(x.fin - x.inicio) : 'En marcha', h('br'), h('small', null, cuando(x.inicio) + (x.fin ? ' a ' + cuando(x.fin) : ''))), m && h('button.txt', { onclick: () => editaFichaje(x) }, 'Corregir')), 'Todavía no hay tiempo apuntado.'))))];
+    sec(m ? 'Tiempos' : 'Tus tiempos', null, lista(o.fichajes, x => h('li', null, h('div', null, h('b', null, [m && x.autor, x.proceso].filter(Boolean).join(', ') + ' · '), x.fin ? hms(x.fin - x.inicio) : 'En marcha', h('br'), h('small', null, cuando(x.inicio) + (x.fin ? ' a ' + cuando(x.fin) : ''))), m && h('button.txt', { onclick: () => editaFichaje(x) }, 'Corregir')), 'Todavía no hay tiempo apuntado.'))))];
 }
 function editaFichaje(x) {
   const d = dialogo('Corregir tiempo de ' + x.autor, [campo('Inicio', { name: 'i', type: 'datetime-local', step: 1, required: true, value: local(x.inicio) }), campo('Fin', { name: 'f', type: 'datetime-local', step: 1, required: true, value: local(x.fin || Date.now()) }),

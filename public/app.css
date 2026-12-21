@@ -34,3 +34,4 @@ dialog{border:0;border-radius:18px;padding:22px;width:min(560px,calc(100vw - 24p
 .sec>.ops1+small+.fila{justify-content:flex-start}
 .op .fotos{grid-template-columns:repeat(auto-fill,84px)}.ahora button:disabled{opacity:.6}
 .ahora .fila button:not(.txt){padding-inline:8px;white-space:nowrap}
+.tiempo{display:flex;justify-content:space-between;align-items:baseline;gap:10px;border-radius:10px;padding:8px 12px;background:light-dark(#fff8,#0003)}.tiempo b{font-size:22px;font-variant-numeric:tabular-nums}main{position:relative}.version{position:absolute;right:16px;bottom:8px;font-size:12px;color:var(--sua)}
